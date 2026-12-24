@@ -1,14 +1,16 @@
 import fs from 'fs';
 import path from 'path';
+import { sanitizePackageName } from './utils.js';
+
+const IGNORED_EMPTY_ENTRIES = new Set(['.git', '.DS_Store', 'Thumbs.db']);
 
 /**
  * Checks if a directory is empty.
- * Ignores hidden files like .git or .DS_Store to be less strict.
+ * Ignores .git and OS metadata files (.DS_Store, Thumbs.db).
  */
 export const isDirectoryEmpty = (dirPath: string): boolean => {
   const files = fs.readdirSync(dirPath);
-  // It's empty if there are no files or only hidden files (like .git, .DS_Store)
-  return files.length === 0 || files.every((f) => f.startsWith('.'));
+  return files.length === 0 || files.every((f) => IGNORED_EMPTY_ENTRIES.has(f));
 };
 
 /**
@@ -19,13 +21,15 @@ export const isDirectoryPresent = (dirPath: string): boolean => {
 };
 
 /**
- * Empties a directory completely, removing all contents but keeping the directory itself.
+ * Empties a directory completely, removing all contents but keeping the directory itself and .git intact.
  */
 export const emptyDirectory = (dirPath: string): void => {
   const files = fs.readdirSync(dirPath);
   for (const file of files) {
     // Keep .git directory untouched if it exists, to avoid deleting git history
-    if (file === '.git') continue;
+    if (file === '.git') {
+      continue;
+    }
     fs.rmSync(path.resolve(dirPath, file), { recursive: true, force: true });
   }
 };
@@ -34,9 +38,7 @@ export const emptyDirectory = (dirPath: string): void => {
  * Creates default .env and .env.example files in the project if absent.
  */
 export const createDotEnvFile = (dirPath: string, projectName: string) => {
-  const sanitizedName = (projectName || 'mexn-app')
-    .toLowerCase()
-    .replace(/\s+/g, '-');
+  const sanitizedName = sanitizePackageName(projectName);
   const envContent = `PORT=5000\nMONGO_URI=mongodb://localhost:27017/${sanitizedName}\nNODE_ENV=development\n`;
 
   const envPath = path.join(dirPath, '.env');
@@ -51,23 +53,41 @@ export const createDotEnvFile = (dirPath: string, projectName: string) => {
 };
 
 /**
- * Creates Swagger configuration file.
+ * Updates the template's built-in Swagger config (`src/config/swagger.{ts,js}`)
+ * with the scaffolded project name and description.
  */
-export const createSwaggerFiles = (dirPath: string, templateType: string) => {
-  const isTypescript = templateType === 'esm-ts';
-  const isCJS = templateType === 'cjs';
+export const updateSwaggerConfig = (
+  dirPath: string,
+  projectName: string,
+): boolean => {
+  const candidates = [
+    path.join(dirPath, 'src', 'config', 'swagger.ts'),
+    path.join(dirPath, 'src', 'config', 'swagger.js'),
+  ];
 
-  const swaggerExt = isTypescript ? 'ts' : 'js';
-
-  let swaggerContent = '';
-
-  if (isCJS) {
-    swaggerContent = `const swaggerAutogen = require('swagger-autogen')();\n\nconst doc = {\n  info: {\n    title: 'MEXN API',\n    description: 'API Documentation for MEXN Application'\n  },\n  host: 'localhost:5000'\n};\n\nconst outputFile = './swagger-output.json';\nconst routes = ['./index.js'];\n\nswaggerAutogen(outputFile, routes, doc);\n`;
-  } else {
-    swaggerContent = `import swaggerAutogen from 'swagger-autogen';\n\nconst doc = {\n  info: {\n    title: 'MEXN API',\n    description: 'API Documentation for MEXN Application'\n  },\n  host: 'localhost:5000'\n};\n\nconst outputFile = './swagger-output.json';\nconst routes = ['./index.${swaggerExt}'];\n\nswaggerAutogen()(outputFile, routes, doc);\n`;
+  const swaggerPath = candidates.find((p) => fs.existsSync(p));
+  if (!swaggerPath) {
+    return false;
   }
 
-  fs.writeFileSync(path.join(dirPath, `swagger.${swaggerExt}`), swaggerContent);
+  const displayName = projectName || 'Node API';
+  const safeTitle = JSON.stringify(displayName);
+  const safeDescription = JSON.stringify(
+    `API Documentation for ${displayName}`,
+  );
+
+  let content = fs.readFileSync(swaggerPath, 'utf-8');
+  content = content.replace(
+    /(title:\s*)(['"])Node API\2/,
+    (_, prefix: string) => `${prefix}${safeTitle}`,
+  );
+  content = content.replace(
+    /(description:\s*)(['"])API endpoints documentation\2/,
+    (_, prefix: string) => `${prefix}${safeDescription}`,
+  );
+
+  fs.writeFileSync(swaggerPath, content);
+  return true;
 };
 
 /**

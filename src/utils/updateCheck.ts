@@ -1,4 +1,4 @@
-import { getVersion } from './utils.js';
+import { getVersion, isNewerVersion } from './utils.js';
 
 export interface UpdateCheckResult {
   hasUpdate: boolean;
@@ -11,10 +11,10 @@ export interface UpdateCheckResult {
  */
 export const checkUpdate = async (): Promise<UpdateCheckResult> => {
   const current = getVersion();
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1500);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 1500);
 
+  try {
     const response = await fetch(
       'https://registry.npmjs.org/create-mexn-app/latest',
       {
@@ -22,11 +22,10 @@ export const checkUpdate = async (): Promise<UpdateCheckResult> => {
         headers: { Accept: 'application/json' },
       },
     );
-    clearTimeout(timeoutId);
 
     if (response.ok) {
       const data = (await response.json()) as { version?: string };
-      if (data.version && data.version !== current) {
+      if (data.version && isNewerVersion(data.version, current)) {
         return {
           hasUpdate: true,
           latest: data.version,
@@ -36,6 +35,8 @@ export const checkUpdate = async (): Promise<UpdateCheckResult> => {
     }
   } catch {
     // Ignore network timeouts or offline errors silently
+  } finally {
+    clearTimeout(timeoutId);
   }
   return { hasUpdate: false, current };
 };

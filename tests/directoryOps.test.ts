@@ -3,11 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import {
-  createSwaggerFiles,
+  updateSwaggerConfig,
   createDotEnvFile,
   isDirectoryEmpty,
   isDirectoryPresent,
   emptyDirectory,
+  updateReadme,
 } from '../src/utils/directoryOps.js';
 
 describe('directoryOps', () => {
@@ -30,6 +31,11 @@ describe('directoryOps', () => {
 
   it('isDirectoryEmpty should report empty status accurately', () => {
     expect(isDirectoryEmpty(tempDir)).toBe(true);
+    fs.writeFileSync(path.join(tempDir, '.DS_Store'), '');
+    expect(isDirectoryEmpty(tempDir)).toBe(true);
+    fs.writeFileSync(path.join(tempDir, '.env'), 'PORT=3000');
+    expect(isDirectoryEmpty(tempDir)).toBe(false);
+    fs.unlinkSync(path.join(tempDir, '.env'));
     fs.writeFileSync(path.join(tempDir, 'file.txt'), 'hello');
     expect(isDirectoryEmpty(tempDir)).toBe(false);
   });
@@ -52,8 +58,8 @@ describe('directoryOps', () => {
     expect(fs.existsSync(path.join(tempDir, 'file.txt'))).toBe(false);
   });
 
-  it('createDotEnvFile should generate .env and .env.example', () => {
-    createDotEnvFile(tempDir, 'My Test App');
+  it('createDotEnvFile should generate .env and .env.example and sanitize name', () => {
+    createDotEnvFile(tempDir, 'My Test App!');
     const envPath = path.join(tempDir, '.env');
     const envExamplePath = path.join(tempDir, '.env.example');
 
@@ -67,23 +73,87 @@ describe('directoryOps', () => {
     );
   });
 
-  it('createSwaggerFiles should generate swagger.ts for esm-ts', () => {
-    createSwaggerFiles(tempDir, 'esm-ts');
-    const swaggerPath = path.join(tempDir, 'swagger.ts');
-    expect(fs.existsSync(swaggerPath)).toBe(true);
+  it('createDotEnvFile should not overwrite existing .env files', () => {
+    const envPath = path.join(tempDir, '.env');
+    fs.writeFileSync(envPath, 'PORT=9999\n');
 
-    const content = fs.readFileSync(swaggerPath, 'utf-8');
-    expect(content).toContain("import swaggerAutogen from 'swagger-autogen'");
+    createDotEnvFile(tempDir, 'my-app');
+    expect(fs.readFileSync(envPath, 'utf-8')).toBe('PORT=9999\n');
+    expect(fs.existsSync(path.join(tempDir, '.env.example'))).toBe(true);
   });
 
-  it('createSwaggerFiles should generate swagger.js for cjs', () => {
-    createSwaggerFiles(tempDir, 'cjs');
-    const swaggerPath = path.join(tempDir, 'swagger.js');
-    expect(fs.existsSync(swaggerPath)).toBe(true);
+  it('updateSwaggerConfig should customize src/config/swagger.ts with project name', () => {
+    const configDir = path.join(tempDir, 'src', 'config');
+    fs.mkdirSync(configDir, { recursive: true });
+    const swaggerPath = path.join(configDir, 'swagger.ts');
+    fs.writeFileSync(
+      swaggerPath,
+      `const options = {\n  definition: {\n    info: {\n      title: 'Node API',\n      description: 'API endpoints documentation',\n    },\n  },\n};\n`,
+    );
+
+    const updated = updateSwaggerConfig(tempDir, "Dony's API");
+    expect(updated).toBe(true);
 
     const content = fs.readFileSync(swaggerPath, 'utf-8');
+    expect(content).toContain('title: "Dony\'s API"');
     expect(content).toContain(
-      "const swaggerAutogen = require('swagger-autogen')()",
+      'description: "API Documentation for Dony\'s API"',
+    );
+  });
+
+  it('updateSwaggerConfig should customize src/config/swagger.js for JS templates', () => {
+    const configDir = path.join(tempDir, 'src', 'config');
+    fs.mkdirSync(configDir, { recursive: true });
+    const swaggerPath = path.join(configDir, 'swagger.js');
+    fs.writeFileSync(
+      swaggerPath,
+      `const options = {\n  definition: {\n    info: {\n      title: 'Node API',\n      description: 'API endpoints documentation',\n    },\n  },\n};\n`,
+    );
+
+    const updated = updateSwaggerConfig(tempDir, 'Orders API');
+    expect(updated).toBe(true);
+
+    const content = fs.readFileSync(swaggerPath, 'utf-8');
+    expect(content).toContain('title: "Orders API"');
+    expect(content).toContain(
+      'description: "API Documentation for Orders API"',
+    );
+  });
+
+  it('updateSwaggerConfig should return false when no built-in swagger config exists', () => {
+    expect(updateSwaggerConfig(tempDir, 'Orders API')).toBe(false);
+  });
+
+  it('updateReadme should create a default README when missing', () => {
+    updateReadme(tempDir, 'my-api');
+    const content = fs.readFileSync(path.join(tempDir, 'README.md'), 'utf-8');
+    expect(content).toContain('# my-api');
+    expect(content).toContain('Scaffolded with create-mexn-app');
+  });
+
+  it('updateReadme should insert badge after first heading and avoid duplicates', () => {
+    const readmePath = path.join(tempDir, 'README.md');
+    fs.writeFileSync(readmePath, '# Existing Title\n\nSome text.\n');
+
+    updateReadme(tempDir, 'my-api');
+    updateReadme(tempDir, 'my-api');
+
+    const content = fs.readFileSync(readmePath, 'utf-8');
+    const occurrences = content.split('Scaffolded with create-mexn-app').length;
+    expect(occurrences).toBe(2);
+    expect(content.indexOf('# Existing Title')).toBeLessThan(
+      content.indexOf('Scaffolded with create-mexn-app'),
+    );
+  });
+
+  it('updateReadme should prepend badge when no H1 heading exists', () => {
+    const readmePath = path.join(tempDir, 'README.md');
+    fs.writeFileSync(readmePath, 'Just a paragraph.\n');
+
+    updateReadme(tempDir, 'my-api');
+    const content = fs.readFileSync(readmePath, 'utf-8');
+    expect(content.indexOf('Scaffolded with create-mexn-app')).toBeLessThan(
+      content.indexOf('Just a paragraph.'),
     );
   });
 });
