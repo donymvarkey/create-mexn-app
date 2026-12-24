@@ -5,7 +5,7 @@
 ![NodeJS](https://img.shields.io/badge/node.js-6DA55F?style=for-the-badge&logo=node.js&logoColor=white)
 ![Express.js](https://img.shields.io/badge/express.js-%23404d59.svg?style=for-the-badge&logo=express&logoColor=%2361DAFB)
 ![MongoDB](https://img.shields.io/badge/MongoDB-%234ea94b.svg?style=for-the-badge&logo=mongodb&logoColor=white)
-![CircleCI](https://img.shields.io/badge/circle%20ci-%23161616.svg?style=for-the-badge&logo=circleci&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-%232671E5.svg?style=for-the-badge&logo=githubactions&logoColor=white)
 
 ![create-mexn-app](./images/img1.png)
 ![create-mexn-app](./images/img2.png)
@@ -48,10 +48,11 @@ $ create-mexn-app [project-name]
 | :---------------------------------- | :---------------------------------------------------------------------------- |
 | `-t, --template <template>`         | Specify template (`CommonJS`, `ESModules`, `Typescript` / `cjs`, `esm`, `ts`) |
 | `-p, --package-manager <installer>` | Specify package manager (`npm`, `yarn`, `pnpm`, `bun`)                        |
-| `-y, --yes`                         | Skip interactive prompts and use defaults (`Typescript`, `npm`)               |
+| `-y, --yes`                         | Skip interactive prompts and use defaults (`Typescript`, detected PM)         |
 | `--skip-install`                    | Skip automatic dependency installation                                        |
 | `--no-git`                          | Skip git repository re-initialization                                         |
-| `--docker`                          | Generate Dockerfile and docker-compose.yml configuration                      |
+| `--commit`                          | Create an initial git commit after scaffolding                                |
+| `--dry-run`                         | Preview scaffolding action without modifying disk                             |
 | `-v, --version`                     | Displays the current version of the CLI tool.                                 |
 | `-h, --help`                        | Displays help information about the CLI tool.                                 |
 
@@ -83,16 +84,16 @@ $ create-mexn-app my-app --skip-install
 
 ### Features Breakdown
 
-1.  #### Clone template from remote repository
-    The CLI tool clones the provided template repository into the specified project directory. It uses `degit` for reliable Git operations.
-2.  #### Update package.json
-    The tool customizes the package.json file of the cloned template:
-    - Updates the name, version, and description fields.
+1.  #### Download template from remote repository
+    The CLI tool downloads the selected template directory from the template repository using `giget`.
+2.  #### Update package.json & Swagger config
+    The tool customizes the cloned template:
+    - Updates the name, version, and description fields in `package.json`.
+    - Updates `title` and `description` in the template's built-in `src/config/swagger.{ts,js}` (OpenAPI 3.0.0 served at `/api/docs`).
 3.  #### Fresh Git Initialization
-    After cloning:
-    - Removes the existing .git folder from the template.
-    - Initializes a new Git repository.
-    - Creates an initial commit for the scaffolded code.
+    After cloning (when no existing `.git` history is present):
+    - Initializes a new Git repository (`git init -b main`, falling back to `git init`).
+    - Optionally creates an initial commit for the scaffolded code (`--commit` or interactive prompt).
 4.  #### Prettier and ESLint Setup
 
     The tool ensures your project starts with:
@@ -103,7 +104,7 @@ $ create-mexn-app my-app --skip-install
 
 ### Requirements
 
-- Node.js 18.0.0 or higher.
+- Node.js 20.19.0 or higher.
 - Git installed on your machine.
 
 ### Development
@@ -137,39 +138,58 @@ $ create-mexn-app my-app --skip-install
 
 ```plaintext
 create-mexn-app/
-├── dist/ # Contains the build of the create-mexn-app
+├── dist/ # Compiled CLI output
+├── docs/ # VitePress documentation site
 ├── src/
-│ ├── constants/
-| | ├── index.ts # Constants used in the project
-│ ├── utils/
-│ │ ├── directoryOps.ts # Directory related operations
-│ │ ├── displayAsciArt.ts # Methods to display the ASCII art for the cli
-│ │ ├── gitOps.ts # Git related operations
-│ │ ├── packageOps.ts # Package.json handling
-│ │ └── utils.ts # Other utility functions
-│ ├── cli.ts # Entry point for the CLI
-│ ├── version.ts # Version handling for the cli
-│ └── utils.ts # Reusable utility functions
-├── .gitignore # Gitignore file
-├── tsconfig.json # typescript config
-├── package-lock.json # lock file
-├── package.json # Project metadata
-└── README.md # Documentation
+│   ├── constants/
+│   │   └── index.ts # Constants used in the project
+│   ├── types/
+│   │   └── index.ts # Shared TypeScript types
+│   ├── utils/
+│   │   ├── createNewProject.ts # Project scaffolding orchestration
+│   │   ├── directoryOps.ts # Directory, .env, Swagger, and README operations
+│   │   ├── displayAsciArt.ts # CLI ASCII banner
+│   │   ├── gitOps.ts # Template download and Git operations
+│   │   ├── packageOps.ts # package.json updates
+│   │   ├── updateCheck.ts # npm registry update check
+│   │   └── utils.ts # Shared utility helpers
+│   ├── cli.ts # Entry point for the CLI
+│   └── version.ts # Version handling for the CLI
+├── tests/ # Vitest unit and CLI tests
+├── .gitignore
+├── eslint.config.js
+├── tsconfig.json
+├── package-lock.json
+├── package.json
+└── README.md
 ```
 
 ### Available Scripts
 
-1. Lint Code:
-   ```bash
-    $ npm run lint
-   ```
-2. Build:
+1. Build:
    ```bash
    $ npm run build
    ```
-3. Run Locally:
+2. Run Tests:
    ```bash
-   $ npm start
+   $ npm test
+   ```
+3. Lint Code:
+   ```bash
+   $ npm run lint
+   ```
+4. Check Formatting:
+   ```bash
+   $ npm run format:check
+   ```
+5. Run Locally:
+   ```bash
+   $ npm run dev -- my-app --dry-run
+   ```
+6. Docs Dev Server / Build:
+   ```bash
+   $ npm run docs:dev
+   $ npm run docs:build
    ```
 
 ### License

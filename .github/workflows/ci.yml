@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, release, 'feat/*', 'enh/*', 'fix/*']
+    branches: [main, release, 'feat/*', 'feature/*', 'enh/*', 'fix/*']
   pull_request:
     branches: [main, release]
 
@@ -23,11 +23,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit tests
-        run: npm test
-
       - name: Run ESLint
         run: npm run lint
 
+      - name: Check formatting
+        run: npm run format:check
+
       - name: Build TypeScript
         run: npm run build
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build docs
+        run: npm run docs:build

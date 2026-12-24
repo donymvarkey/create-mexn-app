@@ -17,7 +17,7 @@ features:
   - title: ⚡️ Lightning Fast
     details: Scaffolds your entire project in milliseconds using giget.
   - title: 🛠 Out of the box
-    details: Preconfigured with Mongoose, Swagger Autogen, ESLint, and Prettier.
+    details: Preconfigured with Mongoose, Swagger (OpenAPI 3.0.0), ESLint, and Prettier.
   - title: 🔄 Pick your flavor
     details: Choose between TypeScript, ECMAScript (ESM), or standard CommonJS templates.
 ---

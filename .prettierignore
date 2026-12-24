@@ -1,3 +1,6 @@
 dist
 node_modules
 .circleci
+.DS_Store
+docs/.vitepress/dist
+docs/.vitepress/cache
