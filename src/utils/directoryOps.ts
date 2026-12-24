@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { sanitizePackageName } from './utils.js';
@@ -35,20 +36,58 @@ export const emptyDirectory = (dirPath: string): void => {
 };
 
 /**
- * Creates default .env and .env.example files in the project if absent.
+ * Creates default .env and .env.example files matching the templates' Zod schema.
+ * Copies and populates .env.example when present, generates a random SECRET in .env,
+ * and never overwrites an existing .env or .env.example file.
  */
 export const createDotEnvFile = (dirPath: string, projectName: string) => {
   const sanitizedName = sanitizePackageName(projectName);
-  const envContent = `PORT=5000\nMONGO_URI=mongodb://localhost:27017/${sanitizedName}\nNODE_ENV=development\n`;
+  const databaseUrl = `mongodb://localhost:27017/${sanitizedName}`;
+  const randomSecret = crypto.randomBytes(32).toString('hex');
 
   const envPath = path.join(dirPath, '.env');
   const envExamplePath = path.join(dirPath, '.env.example');
 
-  if (!fs.existsSync(envPath)) {
-    fs.writeFileSync(envPath, envContent);
-  }
+  const buildFallbackEnv = (secret: string) =>
+    [
+      '# General',
+      'NODE_ENV=development',
+      'PORT=8000',
+      'SERVER_URL=http://localhost:8000',
+      `SECRET=${secret}`,
+      'CORS_ORIGIN=http://localhost:3000,http://localhost:5173',
+      '',
+      '# Database',
+      `DATABASE_URL=${databaseUrl}`,
+      '',
+    ].join('\n');
+
+  const templateExample = fs.existsSync(envExamplePath)
+    ? fs.readFileSync(envExamplePath, 'utf-8')
+    : null;
+
   if (!fs.existsSync(envExamplePath)) {
-    fs.writeFileSync(envExamplePath, envContent);
+    fs.writeFileSync(
+      envExamplePath,
+      buildFallbackEnv('replace_with_a_strong_random_secret'),
+    );
+  }
+
+  if (!fs.existsSync(envPath)) {
+    let envContent =
+      templateExample !== null
+        ? templateExample
+        : buildFallbackEnv(randomSecret);
+
+    if (templateExample !== null) {
+      envContent = envContent.replace(/^SECRET=.*$/m, `SECRET=${randomSecret}`);
+      envContent = envContent.replace(
+        /^DATABASE_URL=(?:""|''|mongodb:\/\/localhost:27017\/mexn_db)?\s*$/m,
+        `DATABASE_URL=${databaseUrl}`,
+      );
+    }
+
+    fs.writeFileSync(envPath, envContent);
   }
 };
 

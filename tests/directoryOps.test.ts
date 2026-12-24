@@ -58,7 +58,7 @@ describe('directoryOps', () => {
     expect(fs.existsSync(path.join(tempDir, 'file.txt'))).toBe(false);
   });
 
-  it('createDotEnvFile should generate .env and .env.example and sanitize name', () => {
+  it('createDotEnvFile should generate template-matching .env and .env.example', () => {
     createDotEnvFile(tempDir, 'My Test App!');
     const envPath = path.join(tempDir, '.env');
     const envExamplePath = path.join(tempDir, '.env.example');
@@ -67,10 +67,41 @@ describe('directoryOps', () => {
     expect(fs.existsSync(envExamplePath)).toBe(true);
 
     const envContent = fs.readFileSync(envPath, 'utf-8');
-    expect(envContent).toContain('PORT=5000');
+    expect(envContent).toContain('PORT=8000');
+    expect(envContent).toContain('SERVER_URL=http://localhost:8000');
     expect(envContent).toContain(
-      'MONGO_URI=mongodb://localhost:27017/my-test-app',
+      'DATABASE_URL=mongodb://localhost:27017/my-test-app',
     );
+    expect(envContent).toContain('CORS_ORIGIN=');
+    expect(envContent).toMatch(/^SECRET=[0-9a-f]{64}$/m);
+
+    const exampleContent = fs.readFileSync(envExamplePath, 'utf-8');
+    expect(exampleContent).toContain(
+      'SECRET=replace_with_a_strong_random_secret',
+    );
+  });
+
+  it('createDotEnvFile should populate .env from existing .env.example without mutating it', () => {
+    const envExamplePath = path.join(tempDir, '.env.example');
+    const originalExample = [
+      'NODE_ENV=development',
+      'PORT=8000',
+      'SERVER_URL=http://localhost:8000',
+      'SECRET=replace_with_a_strong_random_secret',
+      'CORS_ORIGIN=http://localhost:3000',
+      'DATABASE_URL=mongodb://localhost:27017/mexn_db',
+      '',
+    ].join('\n');
+    fs.writeFileSync(envExamplePath, originalExample);
+
+    createDotEnvFile(tempDir, 'Orders API');
+
+    const envContent = fs.readFileSync(path.join(tempDir, '.env'), 'utf-8');
+    expect(envContent).toContain(
+      'DATABASE_URL=mongodb://localhost:27017/orders-api',
+    );
+    expect(envContent).toMatch(/^SECRET=[0-9a-f]{64}$/m);
+    expect(fs.readFileSync(envExamplePath, 'utf-8')).toBe(originalExample);
   });
 
   it('createDotEnvFile should not overwrite existing .env files', () => {
