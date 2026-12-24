@@ -12,17 +12,13 @@ Templates are maintained externally to keep the CLI lightweight. Each template p
 - **Zod** for schema validation.
 - Standardized error handling mechanism.
 
-### 2. Swagger Automation
+### 2. Built-in Swagger Documentation
 
-If you select the Swagger option during setup, the CLI will:
-
-1. Inject `swagger-ui-express` into `dependencies` and `swagger-autogen` into `devDependencies`.
-2. Generate a `swagger.ts` or `swagger.js` configuration file automatically targeting your primary routes.
-3. Inject a `npm run swagger` script into your `package.json`.
+All three templates come preconfigured with `swagger-jsdoc` (OpenAPI 3.0.0) and `swagger-ui-express` mounted at `/api/docs` automatically when the server starts. During scaffolding, the CLI customizes `title` and `description` in `src/config/swagger.{ts,js}` with your project name — no extra build step or manual wiring required.
 
 ### 3. Smart Git Initialization
 
-The CLI completely clears the `.git` directory coming from the remote boilerplate and cleanly runs `git init -b main`. It also interacts safely with target directories—warning you and offering the choice to cleanly overwrite existing paths without destroying their existing git histories!
+If the target directory does not already contain a `.git` folder, the CLI cleanly runs `git init -b main` (falling back to `git init`) and optionally creates an initial commit. If you scaffold into a directory with an existing `.git` repository, the CLI preserves your existing Git history when clearing or ignoring files.
 
 ### 4. Lightning Fast
 

@@ -1,8 +1,13 @@
 import { downloadTemplate } from 'giget';
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { GIT_TEMPLATE_URL } from '../constants/index.js';
+
+export interface GitInitResult {
+  initialized: boolean;
+  committed: boolean;
+}
 
 export const cloneRepo = async (name: string, template: string) => {
   try {
@@ -32,31 +37,52 @@ export const reinitializeGitRepo = (
   projectDirectory: string,
   projectName: string,
   commitInitial: boolean = false,
-): boolean => {
-  try {
-    const gitDir = path.join(projectDirectory, '.git');
-    if (fs.existsSync(gitDir)) {
-      fs.rmSync(gitDir, { recursive: true, force: true });
-    }
-    execSync('git init -b main', { cwd: projectDirectory, stdio: 'ignore' });
+): GitInitResult => {
+  const gitDir = path.join(projectDirectory, '.git');
+  if (fs.existsSync(gitDir)) {
+    fs.rmSync(gitDir, { recursive: true, force: true });
+  }
 
-    if (commitInitial) {
-      execSync('git add .', { cwd: projectDirectory, stdio: 'ignore' });
-      const safeProjectName =
-        projectName === '.' ? 'create-mexn-app' : projectName;
-      execSync(`git commit -m "Initial commit for ${safeProjectName}"`, {
+  let initialized = false;
+  try {
+    execFileSync('git', ['init', '-b', 'main'], {
+      cwd: projectDirectory,
+      stdio: 'ignore',
+    });
+    initialized = true;
+  } catch {
+    try {
+      execFileSync('git', ['init'], {
         cwd: projectDirectory,
         stdio: 'ignore',
       });
-    }
-
-    return true;
-  } catch {
-    try {
-      execSync('git init', { cwd: projectDirectory, stdio: 'ignore' });
-      return true;
+      initialized = true;
     } catch {
-      return false;
+      return { initialized: false, committed: false };
     }
+  }
+
+  if (!commitInitial) {
+    return { initialized, committed: false };
+  }
+
+  try {
+    execFileSync('git', ['add', '.'], {
+      cwd: projectDirectory,
+      stdio: 'ignore',
+    });
+    const safeProjectName =
+      !projectName || projectName === '.' ? 'create-mexn-app' : projectName;
+    execFileSync(
+      'git',
+      ['commit', '-m', `Initial commit for ${safeProjectName}`],
+      {
+        cwd: projectDirectory,
+        stdio: 'ignore',
+      },
+    );
+    return { initialized: true, committed: true };
+  } catch {
+    return { initialized: true, committed: false };
   }
 };

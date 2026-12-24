@@ -7,25 +7,27 @@ import {
   confirm,
   intro,
   isCancel,
+  log,
   note,
   outro,
   select,
   spinner as clackSpinner,
 } from '@clack/prompts';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { displayAsciiArt } from './utils/displayAsciArt.js';
 import {
   isDirectoryEmpty,
   isDirectoryPresent,
   emptyDirectory,
 } from './utils/directoryOps.js';
-import { showError } from './utils/logs.js';
 import {
-  getPackageInstallCommands,
+  detectPackageManager,
+  getPackageInstallArgs,
   getTemplateRepo,
   getVersion,
   normalizePackageManagerOption,
   normalizeTemplateOption,
+  resolveProjectName,
 } from './utils/utils.js';
 import { createNewProject } from './utils/createNewProject.js';
 import { checkUpdate } from './utils/updateCheck.js';
@@ -37,7 +39,7 @@ interface CliOptions {
   yes?: boolean;
   skipInstall?: boolean;
   git?: boolean;
-  swagger?: boolean;
+  commit?: boolean;
   dryRun?: boolean;
 }
 
@@ -59,20 +61,53 @@ cli
   .option('-y, --yes', 'Use default options for prompts without asking')
   .option('--skip-install', 'Skip installing dependencies')
   .option('--no-git', 'Skip git repository re-initialization')
-  .option('--swagger', 'Setup Swagger documentation automatically')
+  .option('--commit', 'Create an initial git commit after scaffolding')
   .option('--dry-run', 'Preview scaffolding action without modifying disk')
   .action(async (projectNameInput: string | undefined, options: CliOptions) => {
     try {
       displayAsciiArt();
-      intro(
-        chalk.bgCyan.black(' create-mexn-app ') +
-          chalk.dim(` v${getVersion()}`),
+      intro(chalk.dim('Let’s scaffold your new project'));
+
+      // Validate explicit CLI flags up front before any prompts or disk changes
+      let validatedTemplate: TemplateOptions | undefined;
+      if (options.template !== undefined) {
+        const normalized = normalizeTemplateOption(options.template);
+        if (!normalized) {
+          cancel(
+            `Invalid template "${options.template}". Allowed values: CommonJS, ESModules, Typescript (or cjs, esm, ts)`,
+          );
+          process.exit(1);
+        }
+        validatedTemplate = normalized;
+      }
+
+      let validatedPackageManager: CommandOptions | undefined;
+      if (options.packageManager !== undefined) {
+        const normalized = normalizePackageManagerOption(
+          options.packageManager,
+        );
+        if (!normalized) {
+          cancel(
+            `Invalid package manager "${options.packageManager}". Allowed values: npm, yarn, pnpm, bun`,
+          );
+          process.exit(1);
+        }
+        validatedPackageManager = normalized;
+      }
+
+      const rawTarget = projectNameInput || '.';
+      const targetDir = path.resolve(process.cwd(), rawTarget);
+      const resolvedProjectName = resolveProjectName(
+        projectNameInput,
+        targetDir,
       );
+      const isDryRun = Boolean(options.dryRun);
+      const dirExists = isDirectoryPresent(targetDir);
+      const dirIsNonEmpty = dirExists && !isDirectoryEmpty(targetDir);
+      const hadExistingGit =
+        dirExists && isDirectoryPresent(path.join(targetDir, '.git'));
 
-      const projectName = projectNameInput || '.';
-      const targetDir = path.resolve(process.cwd(), projectName);
-
-      if (isDirectoryPresent(targetDir) && !isDirectoryEmpty(targetDir)) {
+      if (dirIsNonEmpty && !isDryRun) {
         if (options.yes) {
           cancel(
             `Directory ${chalk.bold(targetDir)} already exists and is not empty. Cannot proceed with --yes.`,
@@ -91,7 +126,9 @@ cli
             {
               value: 'clear',
               label: 'Remove existing files and continue',
-              hint: 'Destructive',
+              hint: hadExistingGit
+                ? 'Destructive (preserves .git)'
+                : 'Destructive',
             },
             {
               value: 'ignore',
@@ -112,16 +149,8 @@ cli
       }
 
       let selectedTemplate: TemplateOptions;
-
-      if (options.template) {
-        const normalized = normalizeTemplateOption(options.template);
-        if (!normalized) {
-          cancel(
-            `Invalid template "${options.template}". Allowed values: CommonJS, ESModules, Typescript (or cjs, esm, ts)`,
-          );
-          process.exit(1);
-        }
-        selectedTemplate = normalized;
+      if (validatedTemplate) {
+        selectedTemplate = validatedTemplate;
       } else if (options.yes) {
         selectedTemplate = 'Typescript';
       } else {
@@ -153,22 +182,9 @@ cli
         selectedTemplate = templateAnswer as TemplateOptions;
       }
 
-      let includeSwagger = options.swagger;
-      if (includeSwagger === undefined && !options.yes) {
-        const swaggerAnswer = await confirm({
-          message: 'Include automated Swagger documentation setup?',
-          initialValue: false,
-        });
-
-        if (isCancel(swaggerAnswer)) {
-          cancel('Operation cancelled.');
-          process.exit(0);
-        }
-        includeSwagger = Boolean(swaggerAnswer);
-      }
-
-      let commitInitial = false;
-      if (options.git !== false && !options.yes) {
+      const shouldInitGit = options.git !== false && !hadExistingGit;
+      let commitInitial = Boolean(options.commit);
+      if (shouldInitGit && options.commit === undefined && !options.yes) {
         const commitAnswer = await confirm({
           message: 'Create initial commit?',
           initialValue: false,
@@ -181,59 +197,36 @@ cli
         commitInitial = Boolean(commitAnswer);
       }
 
+      const detectedPm = detectPackageManager();
       const templateRepo = getTemplateRepo(selectedTemplate);
 
-      if (options.dryRun) {
+      if (isDryRun) {
+        const gitSummary = hadExistingGit
+          ? 'Preserve existing .git'
+          : shouldInitGit
+            ? commitInitial
+              ? 'Enabled (with initial commit)'
+              : 'Enabled'
+            : 'Disabled';
+        const pmSummary = options.skipInstall
+          ? 'Skipped (--skip-install)'
+          : validatedPackageManager ||
+            (options.yes ? detectedPm : 'Interactive Prompt');
+        const dirStatus = dirIsNonEmpty ? ' (non-empty!)' : '';
+
         note(
-          `Target Directory: ${targetDir}\nTemplate: ${selectedTemplate} (${templateRepo})\nPackage Manager: ${options.packageManager || (options.yes ? 'npm' : 'Interactive Prompt')}\nGit Initialization: ${options.git !== false ? 'Enabled' : 'Disabled'}\nSwagger Setup: ${includeSwagger ? 'Enabled' : 'Disabled'}`,
+          `Target Directory: ${targetDir}${dirStatus}\nProject Name: ${resolvedProjectName}\nTemplate: ${selectedTemplate} (${templateRepo})\nPackage Manager: ${pmSummary}\nGit Initialization: ${gitSummary}\nSwagger Docs: Built-in (/api/docs)`,
           'Dry Run Mode (No files written)',
         );
         outro(chalk.yellow('Dry run execution complete cleanly.'));
         return;
       }
 
-      const spinner = clackSpinner();
-
-      spinner.start(`Downloading template ${chalk.cyan(selectedTemplate)}...`);
-
-      const deps = await createNewProject(
-        targetDir,
-        projectName,
-        templateRepo,
-        { git: options.git, swagger: includeSwagger, commitInitial },
-      );
-
-      spinner.stop(
-        `Scaffolded ${chalk.cyan(selectedTemplate)} template in ${chalk.bold(targetDir)}.`,
-      );
-
-      if (options.skipInstall) {
-        note(
-          `Project created at ${targetDir}\n\nNext steps:\n${projectName !== '.' ? `  cd ${projectName}\n` : ''}  npm install`,
-          'Skipped Dependency Installation',
-        );
-        outro('Scaffolding complete!');
-        return;
-      }
-
-      let installer: CommandOptions;
-
-      if (options.packageManager) {
-        const normalized = normalizePackageManagerOption(
-          options.packageManager,
-        );
-        if (!normalized) {
-          cancel(
-            `Invalid package manager "${options.packageManager}". Allowed values: npm, yarn, pnpm, bun`,
-          );
-          process.exit(1);
-        }
-        installer = normalized;
-      } else if (options.yes) {
-        installer = 'npm';
-      } else {
+      let installer: CommandOptions = validatedPackageManager || detectedPm;
+      if (!options.skipInstall && !validatedPackageManager && !options.yes) {
         const pmAnswer = await select({
           message: 'Select a package manager to install dependencies',
+          initialValue: detectedPm,
           options: [
             { value: 'npm', label: 'npm' },
             { value: 'yarn', label: 'yarn' },
@@ -249,52 +242,116 @@ cli
         installer = pmAnswer as CommandOptions;
       }
 
-      const installCommand = getPackageInstallCommands(installer);
+      // Check for updates in parallel with scaffolding so it adds no extra wait time
+      const updateCheckPromise = checkUpdate();
+
+      const spinner = clackSpinner();
+      spinner.start(`Downloading template ${chalk.cyan(selectedTemplate)}...`);
+
+      const projectResult = await createNewProject(
+        targetDir,
+        resolvedProjectName,
+        templateRepo,
+        {
+          git: shouldInitGit,
+          commitInitial: shouldInitGit && commitInitial,
+        },
+      );
+
+      spinner.stop(
+        `Scaffolded ${chalk.cyan(selectedTemplate)} template in ${chalk.bold(targetDir)}.`,
+      );
+
+      if (hadExistingGit) {
+        log.info('Preserved existing .git repository history.');
+      } else if (shouldInitGit && !projectResult.git.initialized) {
+        log.warn(
+          'Could not initialize Git repository. Ensure Git is installed and on your PATH.',
+        );
+      } else if (
+        shouldInitGit &&
+        commitInitial &&
+        !projectResult.git.committed
+      ) {
+        log.warn(
+          'Git repository initialized, but initial commit failed. Check your git user.name and user.email config.',
+        );
+      }
+
+      const printUpdateNotice = async () => {
+        const updateInfo = await updateCheckPromise;
+        if (updateInfo.hasUpdate) {
+          console.log(
+            chalk.yellow(
+              `  Update available: ${updateInfo.current} → ${updateInfo.latest} | Run: npx create-mexn-app@latest\n`,
+            ),
+          );
+        }
+      };
+
+      const cdCommand = rawTarget !== '.' ? `cd ${rawTarget}\n` : '';
+      const swaggerHint = projectResult.swaggerConfigured
+        ? '\n\nSwagger UI is built in and served at /api/docs once the server starts.'
+        : '';
+
+      if (options.skipInstall) {
+        const { bin, args } = getPackageInstallArgs(installer);
+        const installHint = args.length ? `${bin} ${args.join(' ')}` : bin;
+        note(
+          `Project created at ${targetDir}\n\nNext steps:\n${cdCommand}${installHint}\n${installer} run dev${swaggerHint}`,
+          'Skipped Dependency Installation',
+        );
+        await printUpdateNotice();
+        outro('Scaffolding complete!');
+        return;
+      }
 
       // Render dependencies summary
-      if (deps.dependencies && deps.dependencies.length > 0) {
+      if (projectResult.dependencies.length > 0) {
         console.log(chalk.bold.yellowBright('\nDependencies:'));
-        deps.dependencies.forEach((dep: string) =>
+        projectResult.dependencies.forEach((dep: string) =>
           console.log(chalk.dim(`  - ${dep}`)),
         );
       }
 
-      if (deps.devDependencies && deps.devDependencies.length > 0) {
+      if (projectResult.devDependencies.length > 0) {
         console.log(chalk.bold.yellowBright('\nDev Dependencies:'));
-        deps.devDependencies.forEach((dep: string) =>
+        projectResult.devDependencies.forEach((dep: string) =>
           console.log(chalk.dim(`  - ${dep}`)),
         );
       }
 
-      console.log('\n');
-      spinner.start(
-        `Installing dependencies with ${chalk.green(installer)}...`,
-      );
-      execSync(installCommand, {
-        cwd: targetDir,
-        stdio: 'inherit',
-      });
-      spinner.stop(
+      const { bin, args } = getPackageInstallArgs(installer);
+      log.step(`Installing dependencies with ${chalk.green(installer)}...`);
+      try {
+        execFileSync(bin, args, {
+          cwd: targetDir,
+          stdio: 'inherit',
+        });
+      } catch (installError: unknown) {
+        const code = (installError as NodeJS.ErrnoException)?.code;
+        if (code === 'ENOENT') {
+          throw new Error(
+            `"${bin}" is not installed or not available in your PATH.`,
+          );
+        }
+        throw new Error(
+          `Dependency installation failed with ${installer}. You can retry manually inside ${targetDir}.`,
+        );
+      }
+      log.success(
         `Dependencies installed successfully with ${chalk.green(installer)}.`,
       );
 
-      const cdCommand = projectName !== '.' ? `cd ${projectName}\n` : '';
-      note(`${cdCommand}${installer} run dev`, 'Success! Next steps:');
-
-      const updateInfo = await checkUpdate();
-      if (updateInfo.hasUpdate) {
-        console.log(
-          chalk.yellow(
-            `  Update available: ${updateInfo.current} → ${updateInfo.latest} | Run: npx create-mexn-app@latest\n`,
-          ),
-        );
-      }
-
+      note(
+        `${cdCommand}${installer} run dev${swaggerHint}`,
+        'Success! Next steps:',
+      );
+      await printUpdateNotice();
       outro(chalk.green('Project initialized and ready to go! 🎉'));
     } catch (error: unknown) {
       if (error instanceof Error) {
         cancel(`Something went wrong: ${error.message}`);
-        showError(error.message);
       } else {
         cancel('An unknown error occurred.');
       }
